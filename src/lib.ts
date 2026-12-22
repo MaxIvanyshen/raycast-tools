@@ -130,12 +130,12 @@ export function rank(
   aliases: Aliases = {},
 ): Folder[] {
   const scores = new Map<Folder, number>();
+  const named = Object.entries(aliases);
+  const inherited = (f: Folder) => named.filter(([p]) => f.path === p || f.path.startsWith(p + sep)).map(([, a]) => a);
   const add = (list: Folder[], weight: number) =>
     list.forEach((f, i) => scores.set(f, (scores.get(f) ?? 0) + weight / (10 + i)));
 
   if (query) {
-    const named = Object.entries(aliases);
-    const inherited = (f: Folder) => named.filter(([p]) => f.path === p || f.path.startsWith(p + sep)).map(([, a]) => a);
     // extendedMatch: each word matches on its own, in any order
     const fzf = new Fzf(folders, {
       selector: (f: Folder) => [...inherited(f), tilde(f.path)].join(" "),
@@ -158,7 +158,9 @@ export function rank(
   const typed = query.trim().toLowerCase();
   for (const [f, s] of scores) {
     const exact = typed && aliases[f.path]?.toLowerCase() === typed;
-    scores.set(f, s + (boost.has(f.path) ? 0.05 : 0) + (exact ? 1 : 0));
+    // typing an alias means "in there", which beats the same word merely appearing in another path
+    const within = typed && inherited(f).some((a) => ` ${typed} `.includes(` ${a.toLowerCase()} `));
+    scores.set(f, s + (boost.has(f.path) ? 0.05 : 0) + (within ? 0.3 : 0) + (exact ? 1 : 0));
   }
   return [...scores].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([f]) => f);
 }
