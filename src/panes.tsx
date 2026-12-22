@@ -19,8 +19,8 @@ export default function Command() {
 
   async function jump(pane: Pane) {
     try {
-      await showPane(pane.id, pane.session);
       await closeMainWindow();
+      await showPane(pane.id, pane.session);
     } catch (error) {
       await showToast(Toast.Style.Failure, "Could not jump to the pane", String(error));
     }

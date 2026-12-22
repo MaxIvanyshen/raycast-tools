@@ -3,7 +3,7 @@ import { basename, dirname } from "node:path";
 import { useEffect, useState } from "react";
 import { findRepos, gitStatus, Status } from "./git.ts";
 import { expand, parseRoots, tilde } from "./lib.ts";
-import { openTab } from "./rex.ts";
+import { openFolder, openTab } from "./rex.ts";
 
 export default function Command() {
   const [repos, setRepos] = useState<{ path: string }[]>();
@@ -28,10 +28,10 @@ export default function Command() {
     });
   }, []);
 
-  async function open(path: string) {
+  async function open(path: string, how: (path: string) => Promise<void> = openFolder) {
     try {
-      await openTab(path);
-      await closeMainWindow();
+      await closeMainWindow(); // first, so Enter feels immediate
+      await how(path);
     } catch (error) {
       await showToast(Toast.Style.Failure, "Could not open in Rex", String(error));
     }
@@ -58,6 +58,7 @@ export default function Command() {
             actions={
               <ActionPanel>
                 <Action title="Open in Rex" icon={Icon.Terminal} onAction={() => open(path)} />
+                <Action title="Open in New Tab" icon={Icon.Plus} onAction={() => open(path, openTab)} />
                 {s?.url && <Action.OpenInBrowser url={s.url} />}
                 <Action.ShowInFinder path={path} />
                 <Action.CopyToClipboard title="Copy Path" content={path} />

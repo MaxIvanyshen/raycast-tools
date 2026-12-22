@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { loadSessions, resumeCommand } from "../src/agents.ts";
 import { findRepos, gitStatus, parseStatus, webUrl } from "../src/git.ts";
-import { pickSession, pwdPath } from "../src/rex.ts";
+import { paneIn, pickSession, pwdPath } from "../src/rex.ts";
 import { chunks, hashOf, searchDocs, snippet } from "../src/search.ts";
 
 test("search: exact words, then meaning", () => {
@@ -82,4 +82,11 @@ test("new tab goes to the session that fits the folder", () => {
   assert.equal(pickSession("/c/vntu", panes, sessions), "3");
   assert.equal(pickSession("/c/cabina/api", panes, sessions), "2");
   assert.equal(pickSession("/c/other", panes, sessions), "1");
+});
+
+test("an open repo's own folder wins over one inside it", () => {
+  const panes = [{ cwd: "/r/sub" }, { cwd: "/r" }, { cwd: "/r2" }];
+  assert.equal(paneIn("/r", panes), panes[1]);
+  assert.equal(paneIn("/r", [panes[0]]), panes[0]);
+  assert.equal(paneIn("/x", panes), undefined);
 });

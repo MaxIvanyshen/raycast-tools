@@ -22,8 +22,8 @@ export default function Command() {
   async function resume(s: Session) {
     try {
       if (!existsSync(s.cwd)) throw new Error(`${tilde(s.cwd)} no longer exists`);
-      await openTab(s.cwd, resumeCommand(s));
       await closeMainWindow();
+      await openTab(s.cwd, resumeCommand(s));
     } catch (error) {
       await showToast(Toast.Style.Failure, "Could not resume", String(error));
     }

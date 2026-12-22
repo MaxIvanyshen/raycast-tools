@@ -14,7 +14,8 @@ export type Pane = { id: string; title: string; text: string; cwd: string; sessi
 /** "file://host/path" → "/path" */
 export const pwdPath = (url: string) => (url.startsWith("file://") ? decodeURIComponent(new URL(url).pathname) : url);
 
-export async function listPanes(): Promise<Pane[]> {
+/** `foldersOnly` skips titles and screen text, which opening a tab has no use for. */
+export async function listPanes(foldersOnly = false): Promise<Pane[]> {
   const { sessions } = await json<{ sessions: { session_id: string; label: string }[] }>("ls", "--json");
   const panes = await Promise.all(
     sessions.map(async ({ session_id, label }) => {
@@ -25,9 +26,9 @@ export async function listPanes(): Promise<Pane[]> {
           const call = (method: string) =>
             json<Record<string, string>>("block", "call", method, "-s", session_id, "-b", b.block_id).catch((): Record<string, string> => ({}));
           const [title, pwd, text] = await Promise.all([
-            call("title"),
+            foldersOnly ? ({} as Record<string, string>) : call("title"),
             call("pwd"),
-            rex("capture", "-s", session_id, "-b", b.block_id, "--trim").catch(() => ""),
+            foldersOnly ? "" : rex("capture", "-s", session_id, "-b", b.block_id, "--trim").catch(() => ""),
           ]);
           return {
             id: b.block_id,
@@ -60,15 +61,26 @@ export async function showPane(blockId: string, session: string) {
  * in that folder, else one named after a folder on the path, else the first.
  */
 export function pickSession(cwd: string, panes: { cwd: string; session: string; label: string }[], sessions: { session_id: string; label: string }[]) {
-  const inside = panes.find((p) => p.cwd === cwd || p.cwd.startsWith(cwd + "/"));
+  const inside = paneIn(cwd, panes);
   const named = sessions.find((s) => cwd.split("/").includes(s.label));
   return inside?.session ?? named?.session_id ?? sessions[0]?.session_id;
+}
+
+/** A pane already in `cwd`, else one somewhere inside it. */
+export const paneIn = <T extends { cwd: string }>(cwd: string, panes: T[]) =>
+  panes.find((p) => p.cwd === cwd) ?? panes.find((p) => p.cwd.startsWith(cwd + "/"));
+
+/** Jumps to the pane already working in `cwd`, or opens a tab there. */
+export async function openFolder(cwd: string) {
+  const pane = paneIn(cwd, await listPanes(true));
+  if (pane) await showPane(pane.id, pane.session);
+  else await openTab(cwd);
 }
 
 /** Opens a new Rex tab in `cwd`, optionally running a command through the user's zsh. */
 export async function openTab(cwd: string, command: string[] = []) {
   const { sessions } = await json<{ sessions: { session_id: string; label: string }[] }>("ls", "--json");
-  const session = pickSession(cwd, await listPanes(), sessions);
+  const session = pickSession(cwd, await listPanes(true), sessions);
   const args = ["window", "new", "-s", session, "-c", cwd, "--json"];
   if (command.length) args.push("--shell", "zsh", "--interactive", "--keep-open", "--", ...command);
   const { block_ids } = await json<{ block_ids: string[] }>(...args);

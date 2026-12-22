@@ -5,7 +5,7 @@
 | Move Files to Folder | Move or copy the Finder selection |
 | Search Rex Panes | Find a pane by what it printed; Enter jumps to it |
 | Search Agent Sessions | Find a Claude Code or pi session; Enter resumes it in a new Rex tab |
-| Jump to Repository | Git repos with changed and unpushed counts; Enter opens a Rex tab |
+| Jump to Repository | Git repos with changed and unpushed counts; Enter jumps to its open pane or opens a tab, Cmd+Enter always opens a tab |
 
 Pane text and session prompts are embedded only by Ollama on this Mac, whatever the server setting says.
 Panes are never saved. Session prompts are cached in the extension's support folder.
