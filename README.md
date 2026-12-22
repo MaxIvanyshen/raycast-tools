@@ -10,6 +10,14 @@
 Pane text and session prompts are embedded only by Ollama on this Mac, whatever the server setting says.
 Panes are never saved. Session prompts are cached in the extension's support folder.
 
+## Install
+
+    git clone https://github.com/MaxIvanyshen/raycast-tools && raycast-tools/scripts/install.sh
+
+Needs macOS, Raycast (running) and Node. The installed extension no longer depends on the clone.
+Meaning search needs [Ollama](https://ollama.com) with `bge-m3`; without it, search by words still works.
+Rex Panes, resuming sessions and opening repos need [Rex](https://www.superlogical.com/rex).
+
 ## Move Files to Folder
 
 Raycast extension: select files in Finder, run **Move Files to Folder**, pick a destination by fuzzy or meaning-based search.
