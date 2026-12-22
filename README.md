@@ -14,6 +14,9 @@ Panes are never saved. Session prompts are cached in the extension's support fol
 
     git clone https://github.com/MaxIvanyshen/raycast-tools && raycast-tools/scripts/install.sh
 
+Machine-only preference defaults (such as your own Ollama server) go in `~/.config/raycast-tools.json`;
+run `scripts/build.sh` after changing it.
+
 Needs macOS, Raycast (running) and Node. The installed extension no longer depends on the clone.
 Meaning search needs [Ollama](https://ollama.com) with `bge-m3`; without it, search by words still works.
 Rex Panes, resuming sessions and opening repos need [Rex](https://www.superlogical.com/rex).

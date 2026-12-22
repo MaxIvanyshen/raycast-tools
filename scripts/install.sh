@@ -13,5 +13,5 @@ kill "$pid" 2>/dev/null || { cat "$log" >&2; echo "ray develop stopped early" >&
 wait "$pid" 2>/dev/null || true
 
 # replace the development bundle with an optimised one
-./node_modules/.bin/ray build -e dist -o "$HOME/.config/raycast/extensions/raycast-tools"
+scripts/build.sh
 echo "Installed. Open Raycast and search for 'Move Files to Folder'."
