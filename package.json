@@ -1,8 +1,8 @@
 {
   "$schema": "https://www.raycast.com/schemas/extension.json",
-  "name": "file-mover",
-  "title": "File Mover",
-  "description": "Move or copy selected files to a folder found by fuzzy and semantic search",
+  "name": "raycast-tools",
+  "title": "Raycast Tools",
+  "description": "Move files, search Rex panes and agent sessions, jump to repos",
   "icon": "icon.png",
   "author": "maxivanyshen",
   "license": "MIT",
@@ -17,6 +17,24 @@
       "name": "move",
       "title": "Move Files to Folder",
       "description": "Move or copy the files selected in Finder",
+      "mode": "view"
+    },
+    {
+      "name": "panes",
+      "title": "Search Rex Panes",
+      "description": "Find a pane by what it printed and jump to it",
+      "mode": "view"
+    },
+    {
+      "name": "sessions",
+      "title": "Search Agent Sessions",
+      "description": "Find a Claude or pi session and resume it",
+      "mode": "view"
+    },
+    {
+      "name": "repos",
+      "title": "Jump to Repository",
+      "description": "Open a git repository in Rex",
       "mode": "view"
     }
   ],

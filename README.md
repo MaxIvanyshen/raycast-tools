@@ -1,10 +1,22 @@
-# File Mover
+# Raycast Tools
+
+| Command | What it does |
+| --- | --- |
+| Move Files to Folder | Move or copy the Finder selection |
+| Search Rex Panes | Find a pane by what it printed; Enter jumps to it |
+| Search Agent Sessions | Find a Claude Code or pi session; Enter resumes it in a new Rex tab |
+| Jump to Repository | Git repos with changed and unpushed counts; Enter opens a Rex tab |
+
+Pane text and session prompts are embedded only by Ollama on this Mac, whatever the server setting says.
+Panes are never saved. Session prompts are cached in the extension's support folder.
+
+## Move Files to Folder
 
 Raycast extension: select files in Finder, run **Move Files to Folder**, pick a destination by fuzzy or meaning-based search.
 
 Folders and depths are set in the extension preferences, e.g. `~/Documents:6, ~/Downloads:2`.
 
-## Setup
+### Setup
 
     npm install
     ollama pull bge-m3   # on whichever machine serves embeddings
@@ -15,7 +27,7 @@ Folder paths and up to 10 file names per folder are sent to that server. Ollama 
 
 The folder you pick for a search comes first the next time you type it.
 
-## Keys
+### Keys
 
 | Key | Action |
 | --- | --- |
@@ -26,7 +38,7 @@ The folder you pick for a search comes first the next time you type it.
 | ⌘N | Move into a new folder, named by the search text, inside the highlighted one |
 | ⌘O | Show in Finder |
 
-## Terminal file managers
+### Terminal file managers
 
 Put `scripts/raycast-move` on your PATH. For yazi, in `keymap.toml`:
 

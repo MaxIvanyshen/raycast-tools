@@ -5,4 +5,4 @@ context=$(node -e '
 const { resolve } = require("path");
 process.stdout.write(encodeURIComponent(JSON.stringify({ paths: process.argv.slice(1).map((p) => resolve(p)) })));
 ' -- "$@") || exit 1
-open "raycast://extensions/maxivanyshen/file-mover/move?context=$context"
+open "raycast://extensions/maxivanyshen/raycast-tools/move?context=$context"

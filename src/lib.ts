@@ -104,7 +104,7 @@ export async function index(folders: Folder[], file: string, url: string, model:
   return vectors;
 }
 
-function similarity(a: Int8Array, b: Int8Array) {
+export function similarity(a: Int8Array, b: Int8Array) {
   let dot = 0, aa = 0, bb = 0;
   for (let i = 0; i < a.length; i++) {
     dot += a[i] * b[i];
