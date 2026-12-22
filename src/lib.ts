@@ -14,9 +14,19 @@ const FILES_PER_FOLDER = 10;
 export const expand = (p: string) => resolve(p.trim().replace(/^~(?=$|\/)/, homedir()));
 export const tilde = (p: string) => (p === homedir() || p.startsWith(homedir() + sep) ? "~" + p.slice(homedir().length) : p);
 
-export async function scan(roots: string[], depth: number): Promise<Folder[]> {
+export type Root = { path: string; depth: number };
+
+/** "~/a:6, ~/b" → each folder with its own depth, or the default one. */
+export const parseRoots = (text: string, depth: number): Root[] =>
+  text.split(",").filter((r) => r.trim()).map((r) => {
+    const [, path, own] = r.trim().match(/^(.*?)(?::(\d+))?$/)!;
+    return { path: expand(path), depth: own ? Number(own) : depth };
+  });
+
+// a root nested in another may go deeper: entries are keyed by path, so overlap is harmless
+export async function scan(roots: Root[]): Promise<Folder[]> {
   const found = new Map<string, Folder>();
-  async function walk(path: string, level: number) {
+  async function walk(path: string, level: number, depth: number) {
     // unreadable or missing folders are left out rather than failing the whole scan
     const entries = await readdir(path, { withFileTypes: true }).catch(() => null);
     if (!entries) return;
@@ -25,17 +35,17 @@ export async function scan(roots: string[], depth: number): Promise<Folder[]> {
     if (level >= depth) return;
     for (const e of entries) {
       if (e.isDirectory() && !e.name.startsWith(".") && !SKIP.has(e.name) && !BUNDLE.test(e.name)) {
-        await walk(join(path, e.name), level + 1);
+        await walk(join(path, e.name), level + 1, depth);
       }
     }
   }
-  for (const root of roots) await walk(root, 0);
+  for (const root of roots) await walk(root.path, 0, root.depth);
   return [...found.values()];
 }
 
 export const folderText = (f: Folder) => [tilde(f.path), ...f.files].join("\n");
 
-export async function embed(url: string, model: string, input: string[], signal?: AbortSignal): Promise<Float32Array[]> {
+export async function embed(url: string, model: string, input: string[], signal?: AbortSignal): Promise<Int8Array[]> {
   const res = await fetch(new URL("/api/embed", url), {
     method: "POST",
     body: JSON.stringify({ model, input, truncate: true }),
@@ -43,15 +53,16 @@ export async function embed(url: string, model: string, input: string[], signal?
   });
   if (!res.ok) throw new Error(`Ollama ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const { embeddings } = (await res.json()) as { embeddings: number[][] };
-  return embeddings.map(normalize);
+  return embeddings.map(quantize);
 }
 
-function normalize(v: number[]) {
-  const length = Math.hypot(...v) || 1;
-  return Float32Array.from(v, (x) => x / length);
+// one byte per dimension: a quarter of the memory and cache size, with practically the same ranking
+function quantize(v: number[]) {
+  const max = v.reduce((m, x) => Math.max(m, Math.abs(x)), 0) || 1;
+  return Int8Array.from(v, (x) => Math.round((x / max) * 127));
 }
 
-export type Vectors = Map<string, Float32Array>;
+export type Vectors = Map<string, Int8Array>;
 
 export async function loadVectors(file: string): Promise<Vectors> {
   try {
@@ -59,7 +70,7 @@ export async function loadVectors(file: string): Promise<Vectors> {
     return new Map(
       Object.entries(raw).map(([text, b64]) => {
         const bytes = Uint8Array.from(Buffer.from(b64, "base64"));
-        return [text, new Float32Array(bytes.buffer)];
+        return [text, new Int8Array(bytes.buffer)];
       }),
     );
   } catch {
@@ -85,16 +96,20 @@ export async function index(folders: Folder[], file: string, url: string, model:
     const result = await embed(url, model, batch, signal);
     batch.forEach((t, j) => vectors.set(t, result[j]));
     if (i % 160 === 0) await saveVectors(file, new Map([...old, ...vectors]));
-    onBatch?.(new Map(vectors));
+    if (i % 160 === 0) onBatch?.(new Map(vectors));
   }
   if (missing.length || vectors.size !== old.size) await saveVectors(file, vectors);
   return vectors;
 }
 
-function similarity(a: Float32Array, b: Float32Array) {
-  let sum = 0;
-  for (let i = 0; i < a.length; i++) sum += a[i] * b[i];
-  return sum;
+function similarity(a: Int8Array, b: Int8Array) {
+  let dot = 0, aa = 0, bb = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    aa += a[i] * a[i];
+    bb += b[i] * b[i];
+  }
+  return dot / (Math.sqrt(aa * bb) || 1);
 }
 
 /**
@@ -104,7 +119,7 @@ function similarity(a: Float32Array, b: Float32Array) {
 export function rank(
   folders: Folder[],
   query: string,
-  queryVector: Float32Array | undefined,
+  queryVector: Int8Array | undefined,
   vectors: Vectors,
   preferred: string[],
   limit = 50,

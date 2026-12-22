@@ -2,6 +2,8 @@
 
 Raycast extension: select files in Finder, run **Move Files to Folder**, pick a destination by fuzzy or meaning-based search.
 
+Folders and depths are set in the extension preferences, e.g. `~/Documents:6, ~/Downloads:2`.
+
 ## Setup
 
     npm install

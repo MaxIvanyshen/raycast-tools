@@ -24,15 +24,15 @@
     {
       "name": "roots",
       "title": "Folders to Search",
-      "description": "Comma-separated",
+      "description": "Comma-separated. Add :N to a folder for its own depth",
       "type": "textfield",
       "required": false,
-      "default": "~/Documents, ~/Downloads, ~/Desktop"
+      "default": "~/Documents:6, ~/Downloads:2, ~/Desktop, ~/Documents/notes-livesync:12"
     },
     {
       "name": "depth",
       "title": "Depth",
-      "description": "How many levels below each folder",
+      "description": "Levels below a folder that has no :N of its own",
       "type": "textfield",
       "required": false,
       "default": "4"

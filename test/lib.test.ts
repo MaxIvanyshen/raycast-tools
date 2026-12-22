@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { folderText, loadVectors, rank, saveVectors, scan, transfer } from "../src/lib.ts";
+import { folderText, loadVectors, parseRoots, rank, saveVectors, scan, transfer } from "../src/lib.ts";
 
 async function tree(...paths: string[]) {
   const root = await mkdtemp(join(tmpdir(), "mover-"));
@@ -17,7 +17,7 @@ async function tree(...paths: string[]) {
 
 test("scan respects depth and skips junk", async () => {
   const root = await tree("a/b/c/", "node_modules/x/", ".git/", "My.app/", "f.txt");
-  const found = await scan([root], 2);
+  const found = await scan([{ path: root, depth: 2 }]);
   assert.deepEqual(found.map((f) => f.path).sort(), [root, join(root, "a"), join(root, "a/b")]);
   assert.deepEqual(found.find((f) => f.path === root)?.files, ["f.txt"]);
   await rm(root, { recursive: true });
@@ -26,16 +26,16 @@ test("scan respects depth and skips junk", async () => {
 test("rank: fuzzy, semantic and bookmarks", async () => {
   const folders = ["/x/invoices", "/x/photos", "/x/taxes"].map((path) => ({ path, files: [] }));
   assert.equal(rank(folders, "phts", undefined, new Map(), [])[0].path, "/x/photos");
-  const vectors = new Map(folders.map((f, i) => [folderText(f), Float32Array.from([0, 1, 2].map((j) => +(i === j)))]));
-  assert.equal(rank(folders, "zzz", Float32Array.from([0, 0, 1]), vectors, [])[0].path, "/x/taxes");
+  const vectors = new Map(folders.map((f, i) => [folderText(f), Int8Array.from([0, 1, 2].map((j) => +(i === j)))]));
+  assert.equal(rank(folders, "zzz", Int8Array.from([0, 0, 1]), vectors, [])[0].path, "/x/taxes");
   assert.equal(rank(folders, "x", undefined, new Map(), ["/x/taxes"])[0].path, "/x/taxes");
 });
 
 test("vector cache round-trips", async () => {
   const root = await tree();
   const file = join(root, "v.json");
-  await saveVectors(file, new Map([["t", Float32Array.from([0.5, -1])]]));
-  assert.deepEqual([...(await loadVectors(file)).get("t")!], [0.5, -1]);
+  await saveVectors(file, new Map([["t", Int8Array.from([127, -5])]]));
+  assert.deepEqual([...(await loadVectors(file)).get("t")!], [127, -5]);
   await rm(root, { recursive: true });
 });
 
@@ -78,5 +78,13 @@ test("transfer keeps extended attributes on copy", async () => {
   execFileSync("/usr/bin/xattr", ["-w", "user.tag", "red", join(root, "a")]);
   await transfer([join(root, "a")], join(root, "d"), "copy");
   assert.equal(String(execFileSync("/usr/bin/xattr", ["-p", "user.tag", join(root, "d/a")])).trim(), "red");
+  await rm(root, { recursive: true });
+});
+
+test("per-root depth, with a deeper root nested in a shallow one", async () => {
+  assert.deepEqual(parseRoots("/a:6, /b ,", 4), [{ path: "/a", depth: 6 }, { path: "/b", depth: 4 }]);
+  const root = await tree("vault/a/b/c/", "other/x/y/");
+  const found = await scan([{ path: root, depth: 1 }, { path: join(root, "vault"), depth: 3 }]);
+  assert.deepEqual(found.map((f) => f.path.slice(root.length)).sort(), ["", "/other", "/vault", "/vault/a", "/vault/a/b", "/vault/a/b/c"]);
   await rm(root, { recursive: true });
 });

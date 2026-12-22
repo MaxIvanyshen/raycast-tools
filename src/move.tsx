@@ -18,7 +18,7 @@ import { existsSync } from "node:fs";
 import { mkdir, rmdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { embed, expand, Folder, index, loadVectors, rank, scan, tilde, transfer, Vectors } from "./lib.ts";
+import { embed, Folder, index, loadVectors, parseRoots, rank, scan, tilde, transfer, Vectors } from "./lib.ts";
 
 type Prefs = { roots: string; depth: string; server: "local" | "homelab" | "off"; homelabUrl?: string; model: string };
 
@@ -29,7 +29,9 @@ async function readList(key: string): Promise<string[]> {
 export default function Command({ launchContext }: LaunchProps<{ launchContext?: { paths?: string[] } }>) {
   const prefs = getPreferenceValues<Prefs>();
   const url = prefs.server === "local" ? "http://localhost:11434" : prefs.server === "homelab" ? prefs.homelabUrl : "";
-  const vectorFile = join(environment.supportPath, `vectors-${prefs.model.replace(/\W/g, "_")}.json`);
+  const vectorFile = join(environment.supportPath, `vectors8-${prefs.model.replace(/\W/g, "_")}.json`);
+
+  const roots = parseRoots(prefs.roots, Number(prefs.depth) || 4);
 
   const [sources, setSources] = useState<string[]>();
   const [folders, setFolders] = useState<Folder[]>();
@@ -37,7 +39,7 @@ export default function Command({ launchContext }: LaunchProps<{ launchContext?:
   const [bookmarks, setBookmarks] = useState<string[]>([]);
   const [recents, setRecents] = useState<string[]>([]);
   const [query, setQuery] = useState("");
-  const [queryVector, setQueryVector] = useState<{ for: string; v: Float32Array }>();
+  const [queryVector, setQueryVector] = useState<{ for: string; v: Int8Array }>();
   const [indexing, setIndexing] = useState(false);
   const [busy, setBusy] = useState(false);
   const running = useRef(false); // state updates too late to stop a double Enter
@@ -64,8 +66,7 @@ export default function Command({ launchContext }: LaunchProps<{ launchContext?:
     // merged, so a partial index never hides vectors already loaded from the cache
     const setPartial = (batch: Vectors) => setVectors((all) => new Map([...all, ...batch]));
     (async () => {
-      const roots = prefs.roots.split(",").filter((r) => r.trim()).map(expand);
-      const found = await scan(roots, Number(prefs.depth) || 4);
+      const found = await scan(roots);
       setFolders(found);
       if (!url) return;
       setIndexing(true);
@@ -108,7 +109,7 @@ export default function Command({ launchContext }: LaunchProps<{ launchContext?:
     if (query) {
       const known = new Set(candidates.map((f) => f.path));
       const extra = pinned(bookmarks).filter((f) => !known.has(f.path));
-      const places = [...bookmarks, ...recents, ...prefs.roots.split(",").filter((r) => r.trim()).map(expand)];
+      const places = [...bookmarks, ...recents, ...roots.map((r) => r.path)];
       return [
         { title: "Results", items: rank([...candidates, ...extra], query, vector, vectors, [...bookmarks, ...recents]) },
         { title: "New Folder In", items: pinned([...new Set(places)]) },
