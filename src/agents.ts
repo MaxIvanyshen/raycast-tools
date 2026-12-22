@@ -7,14 +7,14 @@ import { createInterface } from "node:readline";
 export type Session = { id: string; agent: "claude" | "pi"; file: string; cwd: string; title: string; text: string; time: number };
 
 const MAX_TEXT = 6000;
-const MAX_LINE = 200_000; // tool output and images; never a typed prompt
+const MAX_LINE = 200_000; // huge tool output; a long typed line with a pasted image must still count
 
-type Meta = { cwd?: string; title?: string; id?: string; prompts: string[] };
+type Meta = { moved?: string; cwd?: string; title?: string; id?: string; prompts: string[] };
 
 /** Reads one log line into `meta`, keeping only what the user typed and the session's title. */
 export function readLine(agent: Session["agent"], line: string, meta: Meta) {
-  if (line.length > MAX_LINE) return;
-  const wanted = agent === "claude" ? /"type":"(user|ai-title|custom-title)"/ : /"type":"(session|message)"/;
+  if (line.length > MAX_LINE && line.includes('"tool_result"')) return;
+  const wanted = agent === "claude" ? /"type":"(user|ai-title|custom-title|relocated)"/ : /"type":"(session|session_info|message)"/;
   if (!wanted.test(line)) return;
   let entry;
   try {
@@ -25,9 +25,11 @@ export function readLine(agent: Session["agent"], line: string, meta: Meta) {
   if (entry.type === "ai-title") meta.title ||= entry.aiTitle;
   if (entry.type === "custom-title") meta.title = entry.customTitle;
   if (entry.type === "session") [meta.id, meta.cwd] = [entry.id, entry.cwd];
+  if (entry.type === "session_info" && entry.name) meta.title = entry.name;
+  if (entry.type === "relocated") meta.moved = entry.relocatedCwd;
   const isPrompt =
     agent === "claude"
-      ? entry.type === "user" && !entry.isMeta && !entry.isSidechain
+      ? entry.type === "user" && !entry.isMeta && !entry.isSidechain && !entry.isCompactSummary
       : entry.type === "message" && entry.message?.role === "user";
   if (!isPrompt) return;
   meta.cwd ||= entry.cwd;
@@ -37,7 +39,7 @@ export function readLine(agent: Session["agent"], line: string, meta: Meta) {
       ? [content]
       : (content ?? []).flatMap((c: { type: string; text?: string }) => (c.type === "text" ? [c.text ?? ""] : []));
   // text starting with "<" is injected by the tool, not typed
-  meta.prompts.push(...parts.map((p) => p.trim()).filter((p) => p && !p.startsWith("<")));
+  meta.prompts.push(...parts.map((p) => p.trim()).filter((p) => p && !p.startsWith("<") && !p.startsWith("[Request interrupted")));
 }
 
 async function parse(agent: Session["agent"], file: string, time: number): Promise<Session | null> {
@@ -45,13 +47,14 @@ async function parse(agent: Session["agent"], file: string, time: number): Promi
   for await (const line of createInterface({ input: createReadStream(file), crlfDelay: Infinity })) {
     readLine(agent, line, meta);
   }
-  if (!meta.prompts.length || !meta.cwd) return null;
+  const cwd = meta.moved ?? meta.cwd;
+  if (!meta.prompts.length || !cwd) return null;
   // the first prompts say what the session is about, the latest ones where it got to
   const all = meta.prompts.join("\n");
   const text = all.length > MAX_TEXT ? all.slice(0, MAX_TEXT / 2) + "\n" + all.slice(-MAX_TEXT / 2) : all;
   const title = meta.title || meta.prompts[0].split("\n")[0].slice(0, 80);
   const id = agent === "claude" ? basename(file, ".jsonl") : (meta.id ?? basename(file, ".jsonl"));
-  return { id, agent, file, cwd: meta.cwd, title, text, time };
+  return { id, agent, file, cwd, title, text, time };
 }
 
 async function logs(root: string) {

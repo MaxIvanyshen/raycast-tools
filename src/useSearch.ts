@@ -26,13 +26,16 @@ export function useSearch<T extends Doc>(docs: T[] | undefined, query: string, c
         const texts = docs.flatMap((d) => chunks(d.text));
         const missing = texts.filter((t) => !known.has(hashOf(t)));
         setVectors(new Map(known));
+        if (file && !missing.length) await saveVectors(file, new Map(texts.map((t) => [hashOf(t), known.get(hashOf(t))!])));
         for (let i = 0; i < missing.length; i += 16) {
           const batch = missing.slice(i, i + 16);
           const result = await embed(LOCAL, model, batch, abort.signal);
           batch.forEach((t, j) => known.set(hashOf(t), result[j]));
           if (i % 160 === 0 || i + 16 >= missing.length) {
             setVectors(new Map(known));
-            if (file) await saveVectors(file, known);
+            // only what is still around, or live sessions grow the cache for ever
+            const current = new Set(texts.map(hashOf));
+            if (file) await saveVectors(file, new Map([...known].filter(([hash]) => current.has(hash))));
           }
         }
       } catch (error) {

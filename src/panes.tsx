@@ -17,9 +17,9 @@ export default function Command() {
     });
   }, []);
 
-  async function jump(id: string) {
+  async function jump(pane: Pane) {
     try {
-      await showPane(id);
+      await showPane(pane.id, pane.session);
       await closeMainWindow();
     } catch (error) {
       await showToast(Toast.Style.Failure, "Could not jump to the pane", String(error));
@@ -48,9 +48,9 @@ export default function Command() {
           detail={<List.Item.Detail markdown={"```\n" + preview(p) + "\n```"} />}
           actions={
             <ActionPanel>
-              <Action title="Jump to Pane" icon={Icon.ArrowRight} onAction={() => jump(p.id)} />
+              <Action title="Jump to Pane" icon={Icon.ArrowRight} onAction={() => jump(p)} />
               <Action.CopyToClipboard title="Copy Folder Path" content={tilde(p.cwd)} />
-              <Action.CopyToClipboard title="Copy Pane Text" content={p.text} />
+              <Action.CopyToClipboard title="Copy Pane Text" content={p.text} concealed />
             </ActionPanel>
           }
         />

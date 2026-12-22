@@ -13,7 +13,7 @@ export default function Command() {
   const { results, indexing } = useSearch(sessions, query, "sessions-vectors");
 
   useEffect(() => {
-    loadSessions(join(environment.supportPath, "sessions.json")).then(setSessions, (error) => {
+    loadSessions(join(environment.supportPath, "sessions-2.json")).then(setSessions, (error) => {
       setSessions([]);
       showToast(Toast.Style.Failure, "Could not read sessions", String(error));
     });

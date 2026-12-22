@@ -2,7 +2,7 @@ import { Action, ActionPanel, closeMainWindow, getPreferenceValues, Icon, List, 
 import { basename, dirname } from "node:path";
 import { useEffect, useState } from "react";
 import { findRepos, gitStatus, Status } from "./git.ts";
-import { parseRoots, tilde } from "./lib.ts";
+import { expand, parseRoots, tilde } from "./lib.ts";
 import { openTab } from "./rex.ts";
 
 export default function Command() {
@@ -11,8 +11,9 @@ export default function Command() {
 
   useEffect(() => {
     (async () => {
-      const roots = parseRoots(getPreferenceValues<{ roots: string }>().roots, 4).map((r) => r.path);
-      const found = await findRepos(roots);
+      const prefs = getPreferenceValues<{ roots: string; depth: string; exclude?: string }>();
+      const exclude = (prefs.exclude ?? "").split(",").filter((p) => p.trim()).map(expand);
+      const found = await findRepos(parseRoots(prefs.roots, Number(prefs.depth) || 4), exclude);
       setRepos(found);
       for (let i = 0; i < found.length; i += 8) {
         const batch = await Promise.all(
@@ -21,7 +22,10 @@ export default function Command() {
         const ok = batch.flatMap(([path, s]) => (s ? [[path, s] as const] : []));
         setStatuses((all) => ({ ...all, ...Object.fromEntries(ok) }));
       }
-    })();
+    })().catch((error) => {
+      setRepos((found) => found ?? []);
+      showToast(Toast.Style.Failure, "Could not list repositories", String(error));
+    });
   }, []);
 
   async function open(path: string) {
@@ -49,7 +53,7 @@ export default function Command() {
               ...(s?.dirty ? [{ tag: `${s.dirty} changed` }] : []),
               ...(s?.ahead ? [{ tag: `↑${s.ahead}` }] : []),
               ...(s?.behind ? [{ tag: `↓${s.behind}` }] : []),
-              ...(s ? [{ text: s.branch }] : []),
+              ...(s ? [{ text: s.skipped ? "status off: repo filters" : s.branch }] : []),
             ]}
             actions={
               <ActionPanel>

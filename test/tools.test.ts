@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { loadSessions, resumeCommand } from "../src/agents.ts";
-import { findRepos, parseStatus, webUrl } from "../src/git.ts";
-import { pwdPath } from "../src/rex.ts";
+import { findRepos, gitStatus, parseStatus, webUrl } from "../src/git.ts";
+import { pickSession, pwdPath } from "../src/rex.ts";
 import { chunks, hashOf, searchDocs, snippet } from "../src/search.ts";
 
 test("search: exact words, then meaning", () => {
@@ -25,6 +27,8 @@ test("sessions: only typed prompts, titles, cache and resume", async () => {
   const lines = [
     user("fix livesync"),
     user("<system-reminder>x"),
+    user("[Request interrupted by user]"),
+    user("summary", { isCompactSummary: true }),
     user("meta", { isMeta: true }),
     user([{ type: "tool_result", content: "tool output" }]),
     JSON.stringify({ type: "ai-title", aiTitle: "Livesync fix" }),
@@ -49,10 +53,32 @@ test("git: status, remote urls, repo discovery", async () => {
   const root = await mkdtemp(join(tmpdir(), "repos-"));
   await mkdir(join(root, "a/.git"), { recursive: true });
   await mkdir(join(root, "node_modules/b/.git"), { recursive: true });
-  assert.deepEqual((await findRepos([root])).map((r) => r.path), [join(root, "a")]);
+  assert.deepEqual((await findRepos([{ path: root, depth: 4 }])).map((r) => r.path), [join(root, "a")]);
   await rm(root, { recursive: true });
 });
 
 test("rex working directory urls", () => {
   assert.equal(pwdPath("file://Mac.local/Users/a%20b"), "/Users/a b");
+});
+
+test("git status never runs a repo's own filter", async () => {
+  const root = await mkdtemp(join(tmpdir(), "evil-"));
+  const git = (...args: string[]) => execFileSync("/usr/bin/git", ["-C", root, ...args]);
+  git("init", "-q");
+  await writeFile(join(root, "a"), "1");
+  git("add", "a");
+  git("config", "filter.x.clean", `touch ${join(root, "ran")}; cat`);
+  await writeFile(join(root, ".gitattributes"), "* filter=x");
+  await writeFile(join(root, "a"), "2");
+  assert.equal((await gitStatus(root)).skipped, true);
+  assert.equal(existsSync(join(root, "ran")), false);
+  await rm(root, { recursive: true });
+});
+
+test("new tab goes to the session that fits the folder", () => {
+  const sessions = [{ session_id: "1", label: "personal" }, { session_id: "2", label: "cabina" }, { session_id: "3", label: "uni" }];
+  const panes = [{ cwd: "/c/vntu/lab", session: "3", label: "uni" }];
+  assert.equal(pickSession("/c/vntu", panes, sessions), "3");
+  assert.equal(pickSession("/c/cabina/api", panes, sessions), "2");
+  assert.equal(pickSession("/c/other", panes, sessions), "1");
 });
