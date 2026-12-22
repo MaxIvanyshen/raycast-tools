@@ -1,0 +1,170 @@
+import { execFile } from "node:child_process";
+import { lstat, mkdir, readdir, readFile, realpath, rename, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { promisify } from "node:util";
+import { Fzf } from "fzf";
+
+export type Folder = { path: string; files: string[] };
+
+const SKIP = new Set(["node_modules", "vendor", "target", "venv", "__pycache__", "Library"]);
+const BUNDLE = /\.(app|bundle|framework|photoslibrary|xcodeproj|xcworkspace|rtfd|logicx|fcpbundle)$/i;
+const FILES_PER_FOLDER = 10;
+
+export const expand = (p: string) => resolve(p.trim().replace(/^~(?=$|\/)/, homedir()));
+export const tilde = (p: string) => (p === homedir() || p.startsWith(homedir() + sep) ? "~" + p.slice(homedir().length) : p);
+
+export async function scan(roots: string[], depth: number): Promise<Folder[]> {
+  const found = new Map<string, Folder>();
+  async function walk(path: string, level: number) {
+    // unreadable or missing folders are left out rather than failing the whole scan
+    const entries = await readdir(path, { withFileTypes: true }).catch(() => null);
+    if (!entries) return;
+    const files = entries.filter((e) => e.isFile() && !e.name.startsWith(".")).map((e) => e.name);
+    found.set(path, { path, files: files.sort().slice(0, FILES_PER_FOLDER) });
+    if (level >= depth) return;
+    for (const e of entries) {
+      if (e.isDirectory() && !e.name.startsWith(".") && !SKIP.has(e.name) && !BUNDLE.test(e.name)) {
+        await walk(join(path, e.name), level + 1);
+      }
+    }
+  }
+  for (const root of roots) await walk(root, 0);
+  return [...found.values()];
+}
+
+export const folderText = (f: Folder) => [tilde(f.path), ...f.files].join("\n");
+
+export async function embed(url: string, model: string, input: string[], signal?: AbortSignal): Promise<Float32Array[]> {
+  const res = await fetch(new URL("/api/embed", url), {
+    method: "POST",
+    body: JSON.stringify({ model, input, truncate: true }),
+    signal,
+  });
+  if (!res.ok) throw new Error(`Ollama ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const { embeddings } = (await res.json()) as { embeddings: number[][] };
+  return embeddings.map(normalize);
+}
+
+function normalize(v: number[]) {
+  const length = Math.hypot(...v) || 1;
+  return Float32Array.from(v, (x) => x / length);
+}
+
+export type Vectors = Map<string, Float32Array>;
+
+export async function loadVectors(file: string): Promise<Vectors> {
+  try {
+    const raw = JSON.parse(await readFile(file, "utf8")) as Record<string, string>;
+    return new Map(
+      Object.entries(raw).map(([text, b64]) => {
+        const bytes = Uint8Array.from(Buffer.from(b64, "base64"));
+        return [text, new Float32Array(bytes.buffer)];
+      }),
+    );
+  } catch {
+    return new Map(); // a cache: missing or corrupt means rebuild
+  }
+}
+
+export async function saveVectors(file: string, vectors: Vectors) {
+  const raw = Object.fromEntries([...vectors].map(([text, v]) => [text, Buffer.from(v.buffer).toString("base64")]));
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file + ".tmp", JSON.stringify(raw));
+  await rename(file + ".tmp", file);
+}
+
+/** Embeds only folders not already cached; saves as it goes so closing the window loses little. */
+export async function index(folders: Folder[], file: string, url: string, model: string, signal?: AbortSignal, onBatch?: (v: Vectors) => void) {
+  const old = await loadVectors(file);
+  const texts = folders.map(folderText);
+  const vectors: Vectors = new Map(texts.flatMap((t) => (old.has(t) ? [[t, old.get(t)!] as const] : [])));
+  const missing = texts.filter((t) => !vectors.has(t));
+  for (let i = 0; i < missing.length; i += 32) {
+    const batch = missing.slice(i, i + 32);
+    const result = await embed(url, model, batch, signal);
+    batch.forEach((t, j) => vectors.set(t, result[j]));
+    if (i % 160 === 0) await saveVectors(file, new Map([...old, ...vectors]));
+    onBatch?.(new Map(vectors));
+  }
+  if (missing.length || vectors.size !== old.size) await saveVectors(file, vectors);
+  return vectors;
+}
+
+function similarity(a: Float32Array, b: Float32Array) {
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += a[i] * b[i];
+  return sum;
+}
+
+/**
+ * Reciprocal rank fusion of fuzzy and semantic order, so their score scales never need tuning.
+ * `preferred` (bookmarks, then recents) gets a small boost.
+ */
+export function rank(
+  folders: Folder[],
+  query: string,
+  queryVector: Float32Array | undefined,
+  vectors: Vectors,
+  preferred: string[],
+  limit = 50,
+): Folder[] {
+  const scores = new Map<Folder, number>();
+  const add = (list: Folder[], weight: number) =>
+    list.forEach((f, i) => scores.set(f, (scores.get(f) ?? 0) + weight / (10 + i)));
+
+  if (query) {
+    const fzf = new Fzf(folders, { selector: (f: Folder) => tilde(f.path), limit, forward: false });
+    add(fzf.find(query).map((r) => r.item), 2);
+  }
+  if (queryVector) {
+    const semantic = folders
+      .flatMap((f) => {
+        const v = vectors.get(folderText(f));
+        return v?.length === queryVector.length ? [{ f, s: similarity(queryVector, v) }] : [];
+      })
+      .sort((a, b) => b.s - a.s);
+    add(semantic.slice(0, limit).map((x) => x.f), 1);
+  }
+  const boost = new Set(preferred);
+  for (const [f, s] of scores) if (boost.has(f.path)) scores.set(f, s + 0.05);
+  return [...scores].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([f]) => f);
+}
+
+const exists = (p: string) => lstat(p).then(() => true, () => false);
+const run = promisify(execFile);
+
+/**
+ * Moves or copies into `dir` and never overwrites. Uses the system mv and cp, because Node's
+ * fs.cp drops Finder tags and other extended attributes.
+ */
+export async function transfer(sources: string[], dir: string, mode: "move" | "copy") {
+  const jobs = sources.map((from) => ({ from: resolve(from), to: join(dir, basename(from)) }));
+  const realDir = await realpath(dir);
+  for (const { from, to } of jobs) {
+    const info = await lstat(from);
+    if (await exists(to)) throw new Error(`${basename(to)} already exists in ${tilde(dir)}`);
+    // real paths, so a symlink or different letter case cannot hide a folder going into itself
+    if (info.isDirectory()) {
+      const real = (await realpath(from)).toLowerCase() + sep;
+      if ((realDir.toLowerCase() + sep).startsWith(real)) throw new Error(`Cannot put ${basename(from)} inside itself`);
+    }
+  }
+  let done = 0;
+  try {
+    for (const { from, to } of jobs) {
+      // checked again per item: the filesystem decides which names are equal (σ/ς, é forms)
+      if (await exists(to)) throw new Error(`${basename(to)} already exists in ${tilde(dir)}`);
+      if (mode === "copy") {
+        await run("/bin/cp", ["-Rpn", from, to]);
+      } else {
+        await run("/bin/mv", ["-n", from, to]);
+        if (await exists(from)) throw new Error(`${basename(from)} was not moved`);
+      }
+      done++;
+    }
+  } catch (error) {
+    if (jobs.length === 1) throw error;
+    throw new Error(`Finished ${done} of ${jobs.length}. ${(error as Error).message}`);
+  }
+}

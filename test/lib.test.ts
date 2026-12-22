@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { folderText, loadVectors, rank, saveVectors, scan, transfer } from "../src/lib.ts";
+
+async function tree(...paths: string[]) {
+  const root = await mkdtemp(join(tmpdir(), "mover-"));
+  for (const p of paths) {
+    if (p.endsWith("/")) await mkdir(join(root, p), { recursive: true });
+    else await writeFile(join(root, p), p);
+  }
+  return root;
+}
+
+test("scan respects depth and skips junk", async () => {
+  const root = await tree("a/b/c/", "node_modules/x/", ".git/", "My.app/", "f.txt");
+  const found = await scan([root], 2);
+  assert.deepEqual(found.map((f) => f.path).sort(), [root, join(root, "a"), join(root, "a/b")]);
+  assert.deepEqual(found.find((f) => f.path === root)?.files, ["f.txt"]);
+  await rm(root, { recursive: true });
+});
+
+test("rank: fuzzy, semantic and bookmarks", async () => {
+  const folders = ["/x/invoices", "/x/photos", "/x/taxes"].map((path) => ({ path, files: [] }));
+  assert.equal(rank(folders, "phts", undefined, new Map(), [])[0].path, "/x/photos");
+  const vectors = new Map(folders.map((f, i) => [folderText(f), Float32Array.from([0, 1, 2].map((j) => +(i === j)))]));
+  assert.equal(rank(folders, "zzz", Float32Array.from([0, 0, 1]), vectors, [])[0].path, "/x/taxes");
+  assert.equal(rank(folders, "x", undefined, new Map(), ["/x/taxes"])[0].path, "/x/taxes");
+});
+
+test("vector cache round-trips", async () => {
+  const root = await tree();
+  const file = join(root, "v.json");
+  await saveVectors(file, new Map([["t", Float32Array.from([0.5, -1])]]));
+  assert.deepEqual([...(await loadVectors(file)).get("t")!], [0.5, -1]);
+  await rm(root, { recursive: true });
+});
+
+test("transfer moves and copies", async () => {
+  const root = await tree("d/", "e/", "a", "b");
+  await transfer([join(root, "a")], join(root, "d"), "move");
+  await transfer([join(root, "b")], join(root, "e"), "copy");
+  assert.deepEqual((await readdir(root)).sort(), ["b", "d", "e"]);
+  assert.equal(await readFile(join(root, "d/a"), "utf8"), "a");
+  assert.equal(await readFile(join(root, "e/b"), "utf8"), "b");
+  await rm(root, { recursive: true });
+});
+
+test("transfer never overwrites and checks the whole batch first", async () => {
+  const root = await tree("d/", "a", "b", "d/b");
+  await assert.rejects(transfer([join(root, "a"), join(root, "b")], join(root, "d"), "move"), /already exists/);
+  assert.deepEqual((await readdir(root)).sort(), ["a", "b", "d"]);
+  assert.equal(await readFile(join(root, "d/b"), "utf8"), "d/b");
+  await assert.rejects(transfer([join(root, "d")], join(root, "d"), "move"), /inside itself/);
+  await rm(root, { recursive: true });
+});
+
+test("transfer: names the filesystem treats as equal do not overwrite", async () => {
+  const root = await tree("d/", "x/", "y/", "x/σ", "y/ς");
+  await assert.rejects(transfer([join(root, "x/σ"), join(root, "y/ς")], join(root, "d"), "move"));
+  assert.equal(await readFile(join(root, "y/ς"), "utf8"), "y/ς");
+  assert.equal(await readFile(join(root, "d/σ"), "utf8"), "x/σ");
+  await rm(root, { recursive: true });
+});
+
+test("transfer: a symlink cannot hide copying a folder into itself", async () => {
+  const root = await tree("a/sub/");
+  await symlink(join(root, "a/sub"), join(root, "link"));
+  await assert.rejects(transfer([join(root, "a")], join(root, "link"), "copy"), /inside itself/);
+  await rm(root, { recursive: true });
+});
+
+test("transfer keeps extended attributes on copy", async () => {
+  const root = await tree("d/", "a");
+  execFileSync("/usr/bin/xattr", ["-w", "user.tag", "red", join(root, "a")]);
+  await transfer([join(root, "a")], join(root, "d"), "copy");
+  assert.equal(String(execFileSync("/usr/bin/xattr", ["-p", "user.tag", join(root, "d/a")])).trim(), "red");
+  await rm(root, { recursive: true });
+});

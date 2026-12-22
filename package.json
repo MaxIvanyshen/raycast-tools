@@ -1,0 +1,93 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "file-mover",
+  "title": "File Mover",
+  "description": "Move or copy selected files to a folder found by fuzzy and semantic search",
+  "icon": "icon.png",
+  "author": "maxivanyshen",
+  "license": "MIT",
+  "platforms": [
+    "macOS"
+  ],
+  "categories": [
+    "Productivity"
+  ],
+  "commands": [
+    {
+      "name": "move",
+      "title": "Move Files to Folder",
+      "description": "Move or copy the files selected in Finder",
+      "mode": "view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "roots",
+      "title": "Folders to Search",
+      "description": "Comma-separated",
+      "type": "textfield",
+      "required": false,
+      "default": "~/Documents, ~/Downloads, ~/Desktop"
+    },
+    {
+      "name": "depth",
+      "title": "Depth",
+      "description": "How many levels below each folder",
+      "type": "textfield",
+      "required": false,
+      "default": "4"
+    },
+    {
+      "name": "server",
+      "title": "Ollama Server",
+      "description": "Where embeddings are computed",
+      "type": "dropdown",
+      "required": false,
+      "default": "local",
+      "data": [
+        {
+          "title": "This Mac",
+          "value": "local"
+        },
+        {
+          "title": "Homelab",
+          "value": "homelab"
+        },
+        {
+          "title": "Off (fuzzy only)",
+          "value": "off"
+        }
+      ]
+    },
+    {
+      "name": "homelabUrl",
+      "title": "Homelab URL",
+      "description": "For example http://homelab:11434",
+      "type": "textfield",
+      "required": false
+    },
+    {
+      "name": "model",
+      "title": "Embedding Model",
+      "description": "Must be pulled on the chosen server",
+      "type": "textfield",
+      "required": false,
+      "default": "bge-m3"
+    }
+  ],
+  "scripts": {
+    "dev": "ray develop",
+    "build": "ray build",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@raycast/api": "^2.18.1",
+    "fzf": "^0.5.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "typescript": "^7.1.2"
+  }
+}

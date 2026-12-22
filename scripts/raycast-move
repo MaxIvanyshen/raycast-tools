@@ -1,0 +1,8 @@
+#!/bin/sh
+# Opens the Move command for the given files, for use from terminal file managers.
+[ $# -gt 0 ] || { echo "usage: raycast-move FILE..." >&2; exit 1; }
+context=$(node -e '
+const { resolve } = require("path");
+process.stdout.write(encodeURIComponent(JSON.stringify({ paths: process.argv.slice(1).map((p) => resolve(p)) })));
+' -- "$@") || exit 1
+open "raycast://extensions/maxivanyshen/file-mover/move?context=$context"

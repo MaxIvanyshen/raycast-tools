@@ -1,0 +1,38 @@
+# File Mover
+
+Raycast extension: select files in Finder, run **Move Files to Folder**, pick a destination by fuzzy or meaning-based search.
+
+## Setup
+
+    npm install
+    ollama pull bge-m3   # on whichever machine serves embeddings
+    npm run dev          # registers the extension in Raycast; it stays after you stop it
+
+Then give the command a hotkey in Raycast settings. For a homelab server, set **Ollama Server** to Homelab and fill in its URL.
+Folder paths and up to 10 file names per folder are sent to that server. Ollama has no authentication, so keep it on a private network.
+
+## Keys
+
+| Key | Action |
+| --- | --- |
+| ↵ | Move here |
+| ⌘↵ | Copy here |
+| ⌘D | Bookmark / remove |
+| ⌘N | Move into a new folder, named by the search text, inside the highlighted one |
+| ⌘O | Show in Finder |
+
+## Terminal file managers
+
+Put `scripts/raycast-move` on your PATH. For yazi, in `keymap.toml`:
+
+    [[mgr.prepend_keymap]]
+    on = ["g", "m"]
+    run = 'shell --block -- raycast-move "$@"'
+
+The first launch asks Raycast for permission to open the link.
+
+## Development
+
+    npm test
+    npm run typecheck
+    npm run build
