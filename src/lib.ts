@@ -24,7 +24,8 @@ export const parseRoots = (text: string, depth: number): Root[] =>
   });
 
 // a root nested in another may go deeper: entries are keyed by path, so overlap is harmless
-export async function scan(roots: Root[]): Promise<Folder[]> {
+export async function scan(roots: Root[], exclude: string[] = []): Promise<Folder[]> {
+  const skipped = new Set(exclude);
   const found = new Map<string, Folder>();
   async function walk(path: string, level: number, depth: number) {
     // unreadable or missing folders are left out rather than failing the whole scan
@@ -34,7 +35,7 @@ export async function scan(roots: Root[]): Promise<Folder[]> {
     found.set(path, { path, files: files.sort().slice(0, FILES_PER_FOLDER) });
     if (level >= depth) return;
     for (const e of entries) {
-      if (e.isDirectory() && !e.name.startsWith(".") && !SKIP.has(e.name) && !BUNDLE.test(e.name)) {
+      if (e.isDirectory() && !e.name.startsWith(".") && !SKIP.has(e.name) && !BUNDLE.test(e.name) && !skipped.has(join(path, e.name))) {
         await walk(join(path, e.name), level + 1, depth);
       }
     }

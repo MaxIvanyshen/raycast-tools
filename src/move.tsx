@@ -20,9 +20,9 @@ import { existsSync } from "node:fs";
 import { mkdir, rmdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Aliases, embed, Folder, index, parseRoots, rank, scan, tilde, transfer, Vectors } from "./lib.ts";
+import { Aliases, embed, expand, Folder, index, parseRoots, rank, scan, tilde, transfer, Vectors } from "./lib.ts";
 
-type Prefs = { roots: string; depth: string; server: "local" | "homelab" | "off"; homelabUrl?: string; model: string };
+type Prefs = { roots: string; exclude?: string; depth: string; server: "local" | "homelab" | "off"; homelabUrl?: string; model: string };
 
 async function readList(key: string): Promise<string[]> {
   return JSON.parse((await LocalStorage.getItem<string>(key)) ?? "[]");
@@ -92,7 +92,7 @@ export default function Command({ launchContext }: LaunchProps<{ launchContext?:
     // merged, so a partial index never hides vectors already loaded from the cache
     const setPartial = (batch: Vectors) => setVectors((all) => new Map([...all, ...batch]));
     (async () => {
-      const found = await scan(roots);
+      const found = await scan(roots, (prefs.exclude ?? "").split(",").filter((p) => p.trim()).map(expand));
       setFolders(found);
       if (!url) return;
       setIndexing(true);
