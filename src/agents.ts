@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -7,6 +8,7 @@ import { createInterface } from "node:readline";
 export type Session = { id: string; agent: "claude" | "pi"; file: string; cwd: string; title: string; text: string; time: number };
 
 const MAX_TEXT = 6000;
+const MIN_TEXT = 25;
 const MAX_LINE = 200_000; // huge tool output; a long typed line with a pasted image must still count
 
 type Meta = { moved?: string; cwd?: string; title?: string; id?: string; prompts: string[] };
@@ -89,10 +91,12 @@ export async function loadSessions(cacheFile: string, home = homedir()): Promise
     }
   }
   await mkdir(dirname(cacheFile), { recursive: true });
-  await writeFile(cacheFile + ".tmp", JSON.stringify(next), { mode: 0o600 });
-  await rename(cacheFile + ".tmp", cacheFile);
+  const tmp = `${cacheFile}.${randomUUID()}.tmp`;
+  await writeFile(tmp, JSON.stringify(next), { mode: 0o600 });
+  await rename(tmp, cacheFile);
   return Object.values(next)
-    .flatMap((e) => (e.session ? [e.session] : []))
+    // "go on", "hey": nothing to find them by, and automation makes them by the hundred
+    .flatMap((e) => (e.session && e.session.text.length >= MIN_TEXT ? [e.session] : []))
     .sort((a, b) => b.time - a.time);
 }
 

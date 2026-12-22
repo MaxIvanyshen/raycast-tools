@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, realpath, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
@@ -82,8 +83,9 @@ export async function loadVectors(file: string): Promise<Vectors> {
 export async function saveVectors(file: string, vectors: Vectors) {
   const raw = Object.fromEntries([...vectors].map(([text, v]) => [text, Buffer.from(v.buffer).toString("base64")]));
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(file + ".tmp", JSON.stringify(raw));
-  await rename(file + ".tmp", file);
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  await writeFile(tmp, JSON.stringify(raw));
+  await rename(tmp, file);
 }
 
 /** Embeds only folders not already cached; saves as it goes so closing the window loses little. */

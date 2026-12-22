@@ -25,7 +25,7 @@ test("sessions: only typed prompts, titles, cache and resume", async () => {
   await mkdir(dir, { recursive: true });
   const user = (content: unknown, extra = {}) => JSON.stringify({ type: "user", cwd: "/w", message: { content }, ...extra });
   const lines = [
-    user("fix livesync"),
+    user("fix the livesync conflict on my vault"),
     user("<system-reminder>x"),
     user("[Request interrupted by user]"),
     user("summary", { isCompactSummary: true }),
@@ -37,8 +37,9 @@ test("sessions: only typed prompts, titles, cache and resume", async () => {
   await writeFile(join(dir, "abc-1.jsonl"), lines.join("\n"));
   const cache = join(home, "cache.json");
   for (let i = 0; i < 2; i++) {
-    const [s] = await loadSessions(cache, home);
-    assert.deepEqual([s.id, s.title, s.text, s.cwd], ["abc-1", "Livesync fix", "fix livesync", "/w"]);
+    // twice at once, as a double-mounted command does
+    const [[s]] = await Promise.all([loadSessions(cache, home), loadSessions(cache, home)]);
+    assert.deepEqual([s.id, s.title, s.text, s.cwd], ["abc-1", "Livesync fix", "fix the livesync conflict on my vault", "/w"]);
     assert.deepEqual(resumeCommand(s), ["claude", "--resume", "abc-1"]);
   }
   await rm(home, { recursive: true });
