@@ -91,6 +91,7 @@ export async function index(folders: Folder[], file: string, url: string, model:
   const texts = folders.map(folderText);
   const vectors: Vectors = new Map(texts.flatMap((t) => (old.has(t) ? [[t, old.get(t)!] as const] : [])));
   const missing = texts.filter((t) => !vectors.has(t));
+  onBatch?.(new Map(vectors)); // the cached ones are searchable right away
   for (let i = 0; i < missing.length; i += 32) {
     const batch = missing.slice(i, i + 32);
     const result = await embed(url, model, batch, signal);

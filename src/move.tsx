@@ -18,7 +18,7 @@ import { existsSync } from "node:fs";
 import { mkdir, rmdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { embed, Folder, index, loadVectors, parseRoots, rank, scan, tilde, transfer, Vectors } from "./lib.ts";
+import { embed, Folder, index, parseRoots, rank, scan, tilde, transfer, Vectors } from "./lib.ts";
 
 type Prefs = { roots: string; depth: string; server: "local" | "homelab" | "off"; homelabUrl?: string; model: string };
 
@@ -71,7 +71,6 @@ export default function Command({ launchContext }: LaunchProps<{ launchContext?:
       if (!url) return;
       setIndexing(true);
       try {
-        setVectors(await loadVectors(vectorFile));
         setVectors(await index(found, vectorFile, url, prefs.model, abort.signal, setPartial));
       } catch (error) {
         if (!abort.signal.aborted) {
