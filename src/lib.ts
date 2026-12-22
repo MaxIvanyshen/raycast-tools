@@ -3,7 +3,7 @@ import { lstat, mkdir, readdir, readFile, realpath, rename, writeFile } from "no
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
-import { Fzf } from "fzf";
+import { extendedMatch, Fzf } from "fzf";
 
 export type Folder = { path: string; files: string[] };
 
@@ -113,6 +113,9 @@ function similarity(a: Int8Array, b: Int8Array) {
   return dot / (Math.sqrt(aa * bb) || 1);
 }
 
+/** Folder path → the user's own name for it. An alias also covers everything below the folder. */
+export type Aliases = Record<string, string>;
+
 /**
  * Reciprocal rank fusion of fuzzy and semantic order, so their score scales never need tuning.
  * `preferred` (bookmarks, then recents) gets a small boost.
@@ -124,13 +127,22 @@ export function rank(
   vectors: Vectors,
   preferred: string[],
   limit = 50,
+  aliases: Aliases = {},
 ): Folder[] {
   const scores = new Map<Folder, number>();
   const add = (list: Folder[], weight: number) =>
     list.forEach((f, i) => scores.set(f, (scores.get(f) ?? 0) + weight / (10 + i)));
 
   if (query) {
-    const fzf = new Fzf(folders, { selector: (f: Folder) => tilde(f.path), limit, forward: false });
+    const named = Object.entries(aliases);
+    const inherited = (f: Folder) => named.filter(([p]) => f.path === p || f.path.startsWith(p + sep)).map(([, a]) => a);
+    // extendedMatch: each word matches on its own, in any order
+    const fzf = new Fzf(folders, {
+      selector: (f: Folder) => [...inherited(f), tilde(f.path)].join(" "),
+      match: extendedMatch,
+      limit,
+      forward: false,
+    });
     add(fzf.find(query).map((r) => r.item), 2);
   }
   if (queryVector) {
@@ -143,7 +155,11 @@ export function rank(
     add(semantic.slice(0, limit).map((x) => x.f), 1);
   }
   const boost = new Set(preferred);
-  for (const [f, s] of scores) if (boost.has(f.path)) scores.set(f, s + 0.05);
+  const typed = query.trim().toLowerCase();
+  for (const [f, s] of scores) {
+    const exact = typed && aliases[f.path]?.toLowerCase() === typed;
+    scores.set(f, s + (boost.has(f.path) ? 0.05 : 0) + (exact ? 1 : 0));
+  }
   return [...scores].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([f]) => f);
 }
 

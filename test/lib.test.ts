@@ -88,3 +88,12 @@ test("per-root depth, with a deeper root nested in a shallow one", async () => {
   assert.deepEqual(found.map((f) => f.path.slice(root.length)).sort(), ["", "/other", "/vault", "/vault/a", "/vault/a/b", "/vault/a/b/c"]);
   await rm(root, { recursive: true });
 });
+
+test("rank: words match separately and aliases cover the subtree", () => {
+  const folders = ["/v/test/attachments", "/v/live", "/v/live/journal/attachments"].map((path) => ({ path, files: [] }));
+  const aliases = { "/v/live": "notes" };
+  const paths = (q: string) => rank(folders, q, undefined, new Map(), [], 50, aliases).map((f) => f.path);
+  assert.deepEqual(paths("attachments live"), ["/v/live/journal/attachments"]);
+  assert.deepEqual(paths("notes attachments"), ["/v/live/journal/attachments"]);
+  assert.equal(paths("notes")[0], "/v/live");
+});

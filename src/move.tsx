@@ -2,6 +2,7 @@ import {
   Action,
   ActionPanel,
   environment,
+  Form,
   getPreferenceValues,
   getSelectedFinderItems,
   Icon,
@@ -13,17 +14,40 @@ import {
   showHUD,
   showToast,
   Toast,
+  useNavigation,
 } from "@raycast/api";
 import { existsSync } from "node:fs";
 import { mkdir, rmdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { embed, Folder, index, parseRoots, rank, scan, tilde, transfer, Vectors } from "./lib.ts";
+import { Aliases, embed, Folder, index, parseRoots, rank, scan, tilde, transfer, Vectors } from "./lib.ts";
 
 type Prefs = { roots: string; depth: string; server: "local" | "homelab" | "off"; homelabUrl?: string; model: string };
 
 async function readList(key: string): Promise<string[]> {
   return JSON.parse((await LocalStorage.getItem<string>(key)) ?? "[]");
+}
+
+function AliasForm({ path, alias, onSave }: { path: string; alias: string; onSave: (alias: string) => void }) {
+  const { pop } = useNavigation();
+  return (
+    <Form
+      navigationTitle={`Alias for ${tilde(path)}`}
+      actions={
+        <ActionPanel>
+          <Action.SubmitForm
+            title="Save Alias"
+            onSubmit={(values: { alias: string }) => {
+              onSave(values.alias.trim());
+              pop();
+            }}
+          />
+        </ActionPanel>
+      }
+    >
+      <Form.TextField id="alias" title="Alias" defaultValue={alias} info="Leave empty to remove. Also matches folders inside." />
+    </Form>
+  );
 }
 
 export default function Command({ launchContext }: LaunchProps<{ launchContext?: { paths?: string[] } }>) {
@@ -38,6 +62,7 @@ export default function Command({ launchContext }: LaunchProps<{ launchContext?:
   const [vectors, setVectors] = useState<Vectors>(new Map());
   const [bookmarks, setBookmarks] = useState<string[]>([]);
   const [recents, setRecents] = useState<string[]>([]);
+  const [aliases, setAliases] = useState<Aliases>({});
   const [query, setQuery] = useState("");
   const [queryVector, setQueryVector] = useState<{ for: string; v: Int8Array }>();
   const [indexing, setIndexing] = useState(false);
@@ -61,6 +86,7 @@ export default function Command({ launchContext }: LaunchProps<{ launchContext?:
   useEffect(() => {
     readList("bookmarks").then(setBookmarks);
     readList("recents").then(setRecents);
+    LocalStorage.getItem<string>("aliases").then((raw) => setAliases(JSON.parse(raw ?? "{}")));
 
     const abort = new AbortController();
     // merged, so a partial index never hides vectors already loaded from the cache
@@ -107,10 +133,10 @@ export default function Command({ launchContext }: LaunchProps<{ launchContext?:
 
     if (query) {
       const known = new Set(candidates.map((f) => f.path));
-      const extra = pinned(bookmarks).filter((f) => !known.has(f.path));
+      const extra = pinned([...new Set([...bookmarks, ...Object.keys(aliases)])]).filter((f) => !known.has(f.path));
       const places = [...bookmarks, ...recents, ...roots.map((r) => r.path)];
       return [
-        { title: "Results", items: rank([...candidates, ...extra], query, vector, vectors, [...bookmarks, ...recents]) },
+        { title: "Results", items: rank([...candidates, ...extra], query, vector, vectors, [...bookmarks, ...recents], 50, aliases) },
         { title: "New Folder In", items: pinned([...new Set(places)]) },
       ];
     }
@@ -120,7 +146,7 @@ export default function Command({ launchContext }: LaunchProps<{ launchContext?:
       { title: "Recent", items: pinned(recents.filter((p) => !bookmarks.includes(p))) },
       { title: "Suggested", items: rank(candidates.filter((f) => !taken.has(f.path)), "", vector, vectors, [], 10) },
     ];
-  }, [folders, vectors, query, queryVector, sources, bookmarks, recents, semanticQuery]);
+  }, [folders, vectors, query, queryVector, sources, bookmarks, recents, aliases, semanticQuery]);
 
   async function run(dir: string, mode: "move" | "copy", create = "") {
     if (!sources?.length || running.current) return;
@@ -149,6 +175,13 @@ export default function Command({ launchContext }: LaunchProps<{ launchContext?:
     await LocalStorage.setItem("bookmarks", JSON.stringify(next));
   }
 
+  async function saveAlias(path: string, alias: string) {
+    const next = { ...aliases, [path]: alias };
+    if (!alias) delete next[path];
+    setAliases(next);
+    await LocalStorage.setItem("aliases", JSON.stringify(next));
+  }
+
   const newName = query.trim();
   const canCreate = newName && !newName.includes("/") && newName !== "." && newName !== "..";
 
@@ -170,6 +203,8 @@ export default function Command({ launchContext }: LaunchProps<{ launchContext?:
           {(section.title === "New Folder In" && !canCreate ? [] : section.items).map((f) => (
             <List.Item
               key={section.title + f.path}
+              id={(section.title === "New Folder In" ? `new ${query} ` : "") + f.path}
+              accessories={aliases[f.path] ? [{ tag: aliases[f.path] }] : []}
               icon={bookmarks.includes(f.path) ? Icon.Star : Icon.Folder}
               title={basename(f.path)}
               subtitle={tilde(dirname(f.path))}
@@ -185,6 +220,12 @@ export default function Command({ launchContext }: LaunchProps<{ launchContext?:
                     icon={Icon.Star}
                     shortcut={{ modifiers: ["cmd"], key: "d" }}
                     onAction={() => toggleBookmark(f.path)}
+                  />
+                  <Action.Push
+                    title={aliases[f.path] ? "Edit Alias" : "Add Alias"}
+                    icon={Icon.Tag}
+                    shortcut={Keyboard.Shortcut.Common.Edit}
+                    target={<AliasForm path={f.path} alias={aliases[f.path] ?? ""} onSave={(a) => saveAlias(f.path, a)} />}
                   />
                   {canCreate && (
                     <Action

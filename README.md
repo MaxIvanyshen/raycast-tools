@@ -20,6 +20,7 @@ Folder paths and up to 10 file names per folder are sent to that server. Ollama 
 | ↵ | Move here |
 | ⌘↵ | Copy here |
 | ⌘D | Bookmark / remove |
+| ⌘E | Alias: your own name for a folder, which also matches everything inside it |
 | ⌘N | Move into a new folder, named by the search text, inside the highlighted one |
 | ⌘O | Show in Finder |
 
