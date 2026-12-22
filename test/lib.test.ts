@@ -23,6 +23,13 @@ test("scan respects depth and skips junk", async () => {
   await rm(root, { recursive: true });
 });
 
+test("scan leaves out excluded folders and their contents", async () => {
+  const root = await tree("keep/", "old/sub/");
+  const found = await scan([{ path: root, depth: 3 }], [join(root, "old")]);
+  assert.deepEqual(found.map((f) => f.path).sort(), [root, join(root, "keep")]);
+  await rm(root, { recursive: true });
+});
+
 test("rank: fuzzy, semantic and bookmarks", async () => {
   const folders = ["/x/invoices", "/x/photos", "/x/taxes"].map((path) => ({ path, files: [] }));
   assert.equal(rank(folders, "phts", undefined, new Map(), [])[0].path, "/x/photos");
