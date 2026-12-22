@@ -1,9 +1,7 @@
 import {
   Action,
   ActionPanel,
-  environment,
   Form,
-  getPreferenceValues,
   getSelectedFinderItems,
   Icon,
   Keyboard,
@@ -20,9 +18,8 @@ import { existsSync } from "node:fs";
 import { mkdir, rmdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Aliases, embed, expand, Folder, index, parseRoots, rank, scan, tilde, transfer, Vectors } from "./lib.ts";
-
-type Prefs = { roots: string; exclude?: string; depth: string; server: "local" | "homelab" | "off"; homelabUrl?: string; model: string };
+import { Aliases, Picks, rank, remember, tilde, transfer } from "./lib.ts";
+import { useIndex } from "./useIndex.ts";
 
 async function readList(key: string): Promise<string[]> {
   return JSON.parse((await LocalStorage.getItem<string>(key)) ?? "[]");
@@ -51,21 +48,12 @@ function AliasForm({ path, alias, onSave }: { path: string; alias: string; onSav
 }
 
 export default function Command({ launchContext }: LaunchProps<{ launchContext?: { paths?: string[] } }>) {
-  const prefs = getPreferenceValues<Prefs>();
-  const url = prefs.server === "local" ? "http://localhost:11434" : prefs.server === "homelab" ? prefs.homelabUrl : "";
-  const vectorFile = join(environment.supportPath, `vectors8-${prefs.model.replace(/\W/g, "_")}.json`);
-
-  const roots = parseRoots(prefs.roots, Number(prefs.depth) || 4);
-
   const [sources, setSources] = useState<string[]>();
-  const [folders, setFolders] = useState<Folder[]>();
-  const [vectors, setVectors] = useState<Vectors>(new Map());
   const [bookmarks, setBookmarks] = useState<string[]>([]);
   const [recents, setRecents] = useState<string[]>([]);
   const [aliases, setAliases] = useState<Aliases>({});
   const [query, setQuery] = useState("");
-  const [queryVector, setQueryVector] = useState<{ for: string; v: Int8Array }>();
-  const [indexing, setIndexing] = useState(false);
+  const [picks, setPicks] = useState<Picks>({});
   const [busy, setBusy] = useState(false);
   const running = useRef(false); // state updates too late to stop a double Enter
 
@@ -86,57 +74,28 @@ export default function Command({ launchContext }: LaunchProps<{ launchContext?:
   useEffect(() => {
     readList("bookmarks").then(setBookmarks);
     readList("recents").then(setRecents);
+    LocalStorage.getItem<string>("picks").then((raw) => setPicks(JSON.parse(raw ?? "{}")));
     LocalStorage.getItem<string>("aliases").then((raw) => setAliases(JSON.parse(raw ?? "{}")));
-
-    const abort = new AbortController();
-    // merged, so a partial index never hides vectors already loaded from the cache
-    const setPartial = (batch: Vectors) => setVectors((all) => new Map([...all, ...batch]));
-    (async () => {
-      const found = await scan(roots, (prefs.exclude ?? "").split(",").filter((p) => p.trim()).map(expand));
-      setFolders(found);
-      if (!url) return;
-      setIndexing(true);
-      try {
-        setVectors(await index(found, vectorFile, url, prefs.model, abort.signal, setPartial));
-      } catch (error) {
-        if (!abort.signal.aborted) {
-          await showToast(Toast.Style.Failure, "Semantic search unavailable", String(error));
-        }
-      }
-      setIndexing(false);
-    })();
-    return () => abort.abort();
   }, []);
 
   // Before anything is typed, the selected names stand in as the query to suggest destinations.
   const semanticQuery = query || (sources ?? []).slice(0, 5).map((p) => basename(p)).join("\n");
 
-  useEffect(() => {
-    if (!url || !semanticQuery) return;
-    const abort = new AbortController();
-    embed(url, prefs.model, [semanticQuery], abort.signal).then(
-      ([v]) => setQueryVector({ for: semanticQuery, v }),
-      (error) => {
-        if (!abort.signal.aborted) showToast(Toast.Style.Failure, "Semantic search unavailable", String(error));
-      },
-    );
-    return () => abort.abort();
-  }, [semanticQuery]);
+  const { folders, vectors, vector, indexing, roots } = useIndex(semanticQuery);
 
   const results = useMemo(() => {
     const invalid = (p: string) =>
       (sources ?? []).some((s) => p === dirname(s) || (p + "/").startsWith(s + "/"));
     const candidates = (folders ?? []).filter((f) => !invalid(f.path));
-    const vector = queryVector?.for === semanticQuery ? queryVector.v : undefined;
     const pinned = (paths: string[]) =>
       paths.filter((p) => !invalid(p) && existsSync(p)).map((path) => ({ path, files: [] }));
 
     if (query) {
       const known = new Set(candidates.map((f) => f.path));
-      const extra = pinned([...new Set([...bookmarks, ...Object.keys(aliases)])]).filter((f) => !known.has(f.path));
+      const extra = pinned([...new Set([...bookmarks, ...Object.keys(aliases), ...Object.values(picks)])]).filter((f) => !known.has(f.path));
       const places = [...bookmarks, ...recents, ...roots.map((r) => r.path)];
       return [
-        { title: "Results", items: rank([...candidates, ...extra], query, vector, vectors, [...bookmarks, ...recents], 50, aliases) },
+        { title: "Results", items: rank([...candidates, ...extra], query, vector, vectors, [...bookmarks, ...recents], 50, aliases, picks) },
         { title: "New Folder In", items: pinned([...new Set(places)]) },
       ];
     }
@@ -146,7 +105,7 @@ export default function Command({ launchContext }: LaunchProps<{ launchContext?:
       { title: "Recent", items: pinned(recents.filter((p) => !bookmarks.includes(p))) },
       { title: "Suggested", items: rank(candidates.filter((f) => !taken.has(f.path)), "", vector, vectors, [], 10) },
     ];
-  }, [folders, vectors, query, queryVector, sources, bookmarks, recents, aliases, semanticQuery]);
+  }, [folders, vectors, vector, query, sources, bookmarks, recents, aliases, picks]);
 
   async function run(dir: string, mode: "move" | "copy", create = "") {
     if (!sources?.length || running.current) return;
@@ -164,6 +123,7 @@ export default function Command({ launchContext }: LaunchProps<{ launchContext?:
       return;
     }
     await LocalStorage.setItem("recents", JSON.stringify([target, ...recents.filter((r) => r !== target)].slice(0, 10)));
+    if (!create) await LocalStorage.setItem("picks", JSON.stringify(remember(picks, query, target)));
     const what = sources.length === 1 ? basename(sources[0]) : `${sources.length} items`;
     await showHUD(`${mode === "move" ? "Moved" : "Copied"} ${what} to ${tilde(target)}`);
     await popToRoot();

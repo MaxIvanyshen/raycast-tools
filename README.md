@@ -13,6 +13,8 @@ Folders and depths are set in the extension preferences, e.g. `~/Documents:6, ~/
 Then give the command a hotkey in Raycast settings. For a homelab server, set **Ollama Server** to Homelab and fill in its URL.
 Folder paths and up to 10 file names per folder are sent to that server. Ollama has no authentication, so keep it on a private network.
 
+The folder you pick for a search comes first the next time you type it.
+
 ## Keys
 
 | Key | Action |

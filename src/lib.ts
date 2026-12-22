@@ -117,6 +117,29 @@ function similarity(a: Int8Array, b: Int8Array) {
 /** Folder path → the user's own name for it. An alias also covers everything below the folder. */
 export type Aliases = Record<string, string>;
 
+/** What was typed → the folder chosen for it, so the next time it comes first. */
+export type Picks = Record<string, string>;
+
+export const normalizeQuery = (q: string) => q.trim().toLowerCase().replace(/\s+/g, " ");
+
+export function remember(picks: Picks, query: string, path: string, max = 200): Picks {
+  const key = normalizeQuery(query);
+  if (!key) return picks;
+  const { [key]: _, ...rest } = picks;
+  return Object.fromEntries([...Object.entries(rest), [key, path]].slice(-max)); // oldest drop first
+}
+
+/** Exact query beats a prefix of one; among prefixes the latest pick wins. */
+function learned(picks: Picks, query: string) {
+  const boost = new Map<string, number>();
+  if (query.length < 2) return boost;
+  for (const [key, path] of Object.entries(picks)) {
+    if (key !== query && key.startsWith(query)) boost.set(path, 1.5);
+  }
+  if (picks[query]) boost.set(picks[query], 2);
+  return boost;
+}
+
 /**
  * Reciprocal rank fusion of fuzzy and semantic order, so their score scales never need tuning.
  * `preferred` (bookmarks, then recents) gets a small boost.
@@ -129,6 +152,7 @@ export function rank(
   preferred: string[],
   limit = 50,
   aliases: Aliases = {},
+  picks: Picks = {},
 ): Folder[] {
   const scores = new Map<Folder, number>();
   const named = Object.entries(aliases);
@@ -136,6 +160,8 @@ export function rank(
   const add = (list: Folder[], weight: number) =>
     list.forEach((f, i) => scores.set(f, (scores.get(f) ?? 0) + weight / (10 + i)));
 
+  const typed = normalizeQuery(query);
+  let matched = new Set<Folder>();
   if (query) {
     // extendedMatch: each word matches on its own, in any order
     const fzf = new Fzf(folders, {
@@ -144,7 +170,9 @@ export function rank(
       limit,
       forward: false,
     });
-    add(fzf.find(query).map((r) => r.item), 2);
+    const found = fzf.find(query).map((r) => r.item);
+    matched = new Set(found);
+    add(found, 2);
   }
   if (queryVector) {
     const semantic = folders
@@ -155,13 +183,35 @@ export function rank(
       .sort((a, b) => b.s - a.s);
     add(semantic.slice(0, limit).map((x) => x.f), 1);
   }
+
+  // words left over after the alias names, which should match something
+  const used = named.map(([, a]) => a.toLowerCase()).filter((a) => ` ${typed} `.includes(` ${a} `));
+  const words = used.reduce((rest, a) => ` ${rest} `.replace(` ${a} `, " ").trim(), typed).split(" ").filter(Boolean);
+  const within = (f: Folder) => inherited(f).some((a) => used.includes(a.toLowerCase()));
+  // "alias word": once something in there matches the words, meaning-only neighbours are filler
+  const strict = used.length > 0 && words.length > 0 && [...matched].some(within);
+
+  const learnt = learned(picks, typed);
+  for (const f of folders) if (learnt.has(f.path) && !scores.has(f)) scores.set(f, 0);
+
   const boost = new Set(preferred);
-  const typed = query.trim().toLowerCase();
   for (const [f, s] of scores) {
+    if (strict && !matched.has(f) && !learnt.has(f.path)) {
+      scores.delete(f);
+      continue;
+    }
+    const name = basename(f.path).toLowerCase();
+    const inName = words.length ? words.filter((w) => name.includes(w)).length / words.length : 0;
     const exact = typed && aliases[f.path]?.toLowerCase() === typed;
-    // typing an alias means "in there", which beats the same word merely appearing in another path
-    const within = typed && inherited(f).some((a) => ` ${typed} `.includes(` ${a.toLowerCase()} `));
-    scores.set(f, s + (boost.has(f.path) ? 0.05 : 0) + (within ? 0.3 : 0) + (exact ? 1 : 0));
+    scores.set(
+      f,
+      s +
+        inName * 0.2 + // the folder's own name counts more than its parents'
+        (boost.has(f.path) ? 0.05 : 0) +
+        (within(f) ? 0.3 : 0) + // typing an alias means "in there"
+        (exact ? 1 : 0) +
+        (learnt.get(f.path) ?? 0),
+    );
   }
   return [...scores].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([f]) => f);
 }

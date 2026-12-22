@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { folderText, loadVectors, parseRoots, rank, saveVectors, scan, transfer } from "../src/lib.ts";
+import { folderText, loadVectors, parseRoots, rank, remember, saveVectors, scan, transfer } from "../src/lib.ts";
 
 async function tree(...paths: string[]) {
   const root = await mkdtemp(join(tmpdir(), "mover-"));
@@ -103,4 +103,16 @@ test("rank: words match separately and aliases cover the subtree", () => {
   assert.deepEqual(paths("attachments live"), ["/v/live/journal/attachments"]);
   assert.equal(paths("notes attachments")[0], "/v/live/journal/attachments");
   assert.equal(paths("notes")[0], "/v/live");
+});
+
+test("rank: learned picks, own name over parent's, no filler with an alias", () => {
+  const folders = ["/v/att/sql", "/v/999_att", "/v/ai"].map((path) => ({ path, files: [] }));
+  const aliases = { "/v": "notes" };
+  const vectors = new Map(folders.map((f) => [folderText(f), Int8Array.from([1])]));
+  const paths = (q: string, picks = {}) => rank(folders, q, Int8Array.from([1]), vectors, [], 50, aliases, picks).map((f) => f.path);
+  assert.deepEqual(paths("notes att"), ["/v/999_att", "/v/att/sql"]);
+  const picks = remember({}, "  Notes  ATT ", "/v/ai");
+  assert.equal(paths("notes att", picks)[0], "/v/ai");
+  assert.equal(paths("notes a", picks)[0], "/v/ai");
+  assert.deepEqual(Object.keys(remember(remember(picks, "b", "/x", 2), "c", "/y", 2)), ["b", "c"]);
 });
